@@ -67,12 +67,22 @@ function ExportButton({ onClick }) {
 }
 
 // ── Waiver Status Tab ─────────────────────────────────────────
+// UX Recommendation New-User Workflow §7.4 copy; the server returns the same strings
+// (ketch-api app/core/waiver_url.py) plus messages for the other FR-5a / FR-5b rules.
+const URL_MSG_BLANK = 'Enter the waiver sign-up page address. Nothing was saved; the previous address is still in use.';
+const URL_MSG_HTTPS = 'The address must start with https://. Nothing was saved; the previous address is still in use.';
+
 function WaiverTab() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsForm, setSettingsForm] = useState({ waiver_cutoff_date:'', waiver_reminder_subject:'', waiver_reminder_body:'' });
+  const [settingsForm, setSettingsForm] = useState({ waiver_signup_url:'', waiver_cutoff_date:'', waiver_reminder_subject:'', waiver_reminder_body:'' });
   const [settingsSaving, setSettingsSaving] = useState(false);
+  // EP-0069 / BL-0061 (UX Recommendation §7): Waiver Sign-up Page URL field state.
+  const [settingsError, setSettingsError] = useState('');
+  const [urlError, setUrlError] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
+  const urlRef = useRef(null);
   const [sending, setSending] = useState(false);
   const [filter, setFilter] = useState('all'); // all | current | expired | missing
 
@@ -82,6 +92,7 @@ function WaiverTab() {
       const res = await getWaiverSettings();
       setData(res.data);
       setSettingsForm({
+        waiver_signup_url: res.data.waiver_signup_url || '',
         waiver_cutoff_date: res.data.waiver_cutoff_date || '',
         waiver_reminder_subject: res.data.waiver_reminder_subject || '',
         waiver_reminder_body: res.data.waiver_reminder_body || '',
@@ -92,14 +103,32 @@ function WaiverTab() {
 
   useEffect(() => { load(); }, []);
 
+  const refuseUrl = (message) => {
+    setUrlError(message); setSettingsError(message);
+    urlRef.current?.focus();
+  };
+
   const handleSaveSettings = async () => {
+    setUrlError(''); setSettingsError(''); setSaveNotice('');
+    // UX §7.4: checked here for speed and again on the server; an invalid URL saves nothing.
+    const url = (settingsForm.waiver_signup_url || '').trim();
+    if (!url) { refuseUrl(URL_MSG_BLANK); return; }
+    if (!url.startsWith('https://')) { refuseUrl(URL_MSG_HTTPS); return; }
     if (!settingsForm.waiver_cutoff_date) { alert('Please set a cutoff date.'); return; }
     setSettingsSaving(true);
     try {
-      await updateWaiverSettings(settingsForm);
+      const res = await updateWaiverSettings({ ...settingsForm, waiver_signup_url: url });
       await load();
       setShowSettings(false);
-    } catch (err) { alert(err.response?.data?.detail || 'Failed to save settings.'); }
+      setSaveNotice(res.data?.waiver_signup_url_changed
+        ? `Settings saved. The waiver sign-up link now goes to ${res.data.waiver_signup_url}.`
+        : 'Settings saved.');
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      const message = typeof detail === 'string' ? detail : 'Failed to save settings.';
+      if (err.response?.status === 400 && message.includes('previous address is still in use')) refuseUrl(message);
+      else setSettingsError(message);
+    }
     finally { setSettingsSaving(false); }
   };
 
@@ -190,16 +219,50 @@ function WaiverTab() {
             { label:'Waiver Date', value: r => r.waiver || '' },
             { label:'Status', value: r => r.status },
           ], filtered)} />
-          <button className="btn btn-ghost btn-sm" onClick={() => setShowSettings(!showSettings)}>
+          <button className="btn btn-ghost btn-sm" onClick={() => { setShowSettings(!showSettings); setSaveNotice(''); setUrlError(''); setSettingsError(''); }}>
             ⚙ Settings
           </button>
         </div>
       </div>
 
+      {saveNotice && (
+        <div className="alert alert-success" role="status" data-testid="waiver-settings-saved">{saveNotice}</div>
+      )}
+
       {/* Settings panel */}
       {showSettings && (
         <div className="card" style={{ marginBottom:'1.5rem', padding:'1.25rem' }}>
           <h4 style={{ marginBottom:'1rem' }}>Waiver Settings</h4>
+          {settingsError && <div className="alert alert-error" role="alert">{settingsError}</div>}
+          {/* BL-0061: applicant-facing, so first and full width (UX §7.2, §7.3). */}
+          <div className="form-group">
+            <label htmlFor="waiver_signup_url">Waiver Sign-up Page URL</label>
+            <input
+              id="waiver_signup_url"
+              ref={urlRef}
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              value={settingsForm.waiver_signup_url}
+              onChange={e => setSettingsForm(f => ({ ...f, waiver_signup_url: e.target.value }))}
+              aria-describedby={['waiver_signup_url-help', urlError && 'waiver_signup_url-error'].filter(Boolean).join(' ')}
+              aria-invalid={urlError ? 'true' : undefined}
+              data-testid="waiver-signup-url"
+            />
+            {urlError && <span id="waiver_signup_url-error" className="form-error">{urlError}</span>}
+            <span id="waiver_signup_url-help" style={{ fontSize:'0.82rem', color:'var(--text-secondary)' }}>
+              The page where new applicants sign the KCTC Volunteer Waiver. It is linked from the Request account confirmation screen and the confirmation email. Must start with https://
+              {(settingsForm.waiver_signup_url || '').trim().startsWith('https://') && (
+                <>
+                  {' '}
+                  <a href={settingsForm.waiver_signup_url.trim()} target="_blank" rel="noopener noreferrer" style={{ textDecoration:'underline' }}>
+                    Open this page in a new tab to check it<span className="sr-only"> (opens in a new tab)</span>
+                  </a>
+                </>
+              )}
+            </span>
+          </div>
           <div className="form-group">
             <label>Cutoff Date <span style={{ fontWeight:400, fontSize:'0.82rem', color:'var(--text-muted)' }}>(waivers before this date are considered expired)</span></label>
             <input type="date" value={settingsForm.waiver_cutoff_date}
