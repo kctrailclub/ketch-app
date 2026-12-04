@@ -112,7 +112,8 @@ export default function AdminUsers() {
 
   const openApproveModal = (reg) => {
     setApproveModal(reg);
-    setApproveHH({ option:'new', household_id:'', waiver:'', household_address:'' });
+    // UX §6.5: Create new pre-filled with the applicant's address; Youth pre-set from Under 18 (FR-11, FR-16).
+    setApproveHH({ option:'new', household_id:'', waiver:'', household_address: reg.household_address || '', youth: !!reg.under_18 });
   };
 
   const handleApproveReg = async () => {
@@ -125,6 +126,7 @@ export default function AdminUsers() {
       if (approveHH.household_address) body.household_address = approveHH.household_address;
     }
     if (approveHH.waiver) body.waiver = approveHH.waiver;
+    body.youth = !!approveHH.youth;
     try {
       await approveRegistration(reg.request_id, body);
       setApproveModal(null);
@@ -281,7 +283,14 @@ export default function AdminUsers() {
                 <tbody>
                   {registrations.map(r => (
                     <tr key={r.request_id}>
-                      <td><strong>{r.firstname} {r.lastname}</strong></td>
+                      <td data-testid="pending-reg-name">
+                        {/* UX §5.3 Option B: Under 18 badge on line 1, submitted address on line 2 (FR-9, FR-15). */}
+                        <strong>{r.firstname} {r.lastname}</strong>
+                        {r.under_18 && <span className="badge badge-pending" style={{ marginLeft:'0.4rem' }}>Under 18</span>}
+                        <div style={{ fontSize:'0.85rem', color:'var(--text-secondary)', marginTop:'0.15rem', whiteSpace:'normal', overflowWrap:'anywhere' }}>
+                          {r.household_address || <em>No address submitted</em>}
+                        </div>
+                      </td>
                       <td>{r.email}</td>
                       <td>{r.phone || <em style={{color:'var(--text-muted)'}}>—</em>}</td>
                       <td>{new Date(r.created + (r.created.endsWith?.('Z') ? '' : 'Z')).toLocaleDateString()}</td>
@@ -302,7 +311,7 @@ export default function AdminUsers() {
         {/* Approve Registration Modal */}
         {approveModal && (
           <div className="modal-overlay" onClick={() => setApproveModal(null)}>
-            <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth:500 }}>
+            <div className="modal modal-scroll" onClick={e => e.stopPropagation()} style={{ maxWidth:500 }}>
               <div className="modal-header">
                 <h3>Approve {approveModal.firstname} {approveModal.lastname}</h3>
                 <button className="btn btn-ghost btn-sm" onClick={() => setApproveModal(null)}>✕</button>
@@ -310,6 +319,17 @@ export default function AdminUsers() {
               <p style={{ fontSize:'0.9rem', color:'var(--text-secondary)', marginBottom:'1rem' }}>
                 Assign this member to a household before approving.
               </p>
+              {/* UX §6.2 item 2: read-only summary, visible under every household option (FR-10, FR-15). */}
+              <div id="approve-applicant-summary" data-testid="approve-applicant-summary"
+                style={{ background:'var(--bg-muted)', borderRadius:'var(--radius-sm)', padding:'0.6rem 0.8rem', fontSize:'0.9rem', marginBottom:'1rem', overflowWrap:'anywhere' }}>
+                <div>
+                  Address submitted by applicant:{' '}
+                  {approveModal.household_address
+                    ? <strong>{approveModal.household_address}</strong>
+                    : <em style={{ color:'var(--text-secondary)' }}>No address submitted</em>}
+                </div>
+                {approveModal.under_18 && <div>Applicant ticked Under 18.</div>}
+              </div>
               <div className="form-group">
                 <label>Household</label>
                 <div style={{ display:'flex', gap:'0.75rem', marginBottom:'0.5rem' }}>
@@ -321,21 +341,40 @@ export default function AdminUsers() {
                   ))}
                 </div>
                 {approveHH.option === 'existing' && (
-                  <select value={approveHH.household_id || ''} onChange={e => setApproveHH(prev => ({ ...prev, household_id: e.target.value }))} required>
-                    <option value="">Select a household…</option>
-                    {households.map(h => (
-                      <option key={h.household_id} value={h.household_id}>{h.name}{h.address ? ` — ${h.address}` : ''} ({h.household_code})</option>
-                    ))}
-                  </select>
+                  <>
+                    <select value={approveHH.household_id || ''} onChange={e => setApproveHH(prev => ({ ...prev, household_id: e.target.value }))} required
+                      aria-label="Existing household" aria-describedby="approve-applicant-summary approve-existing-help">
+                      <option value="">Select a household…</option>
+                      {households.map(h => (
+                        <option key={h.household_id} value={h.household_id}>{h.name}{h.address ? ` — ${h.address}` : ''} ({h.household_code})</option>
+                      ))}
+                    </select>
+                    <span id="approve-existing-help" style={{ fontSize:'0.82rem', color:'var(--text-secondary)' }}>
+                      The household's address will not be changed.
+                    </span>
+                  </>
                 )}
                 {approveHH.option === 'new' && (
                   <>
-                    <input value={approveHH.household_address || ''} onChange={e => setApproveHH(prev => ({ ...prev, household_address: e.target.value }))}
-                      placeholder="Household address (optional)" style={{ marginBottom:'0.4rem' }} />
-                    <span style={{ fontSize:'0.82rem', color:'var(--text-muted)' }}>
+                    <label htmlFor="approve-household-address" style={{ marginTop:'0.25rem' }}>Household address</label>
+                    <input id="approve-household-address" data-testid="approve-household-address"
+                      value={approveHH.household_address || ''} maxLength={255}
+                      onChange={e => setApproveHH(prev => ({ ...prev, household_address: e.target.value }))}
+                      aria-describedby="approve-applicant-summary approve-address-help" />
+                    <span id="approve-address-help" style={{ fontSize:'0.82rem', color:'var(--text-secondary)' }}>
+                      {approveModal.household_address
+                        ? 'Pre-filled from the applicant\'s request. Edit it if needed; the request keeps the original.'
+                        : 'This request has no address. You can leave it blank or enter one.'}
+                    </span>
+                    <span style={{ fontSize:'0.82rem', color:'var(--text-secondary)' }}>
                       A new household "{approveModal.lastname}" will be created.
                     </span>
                   </>
+                )}
+                {approveHH.option === 'none' && (
+                  <span style={{ fontSize:'0.82rem', color:'var(--text-secondary)' }}>
+                    No household is created. The applicant's address stays on the request.
+                  </span>
                 )}
               </div>
               <div className="form-group">
@@ -346,6 +385,20 @@ export default function AdminUsers() {
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => setApproveHH(prev => ({ ...prev, waiver: '' }))} title="Clear waiver date">Clear</button>
                   )}
                 </div>
+              </div>
+              {/* UX §6.2 item 4: Youth control, pre-ticked from Under 18, editable (FR-16). */}
+              <div className="form-group">
+                <label className="checkbox-row" style={{ minHeight:24 }}>
+                  <input type="checkbox" data-testid="approve-youth" checked={!!approveHH.youth}
+                    onChange={e => setApproveHH(prev => ({ ...prev, youth: e.target.checked }))}
+                    aria-describedby={approveModal.under_18 ? 'approve-youth-help' : undefined} />
+                  Youth member
+                </label>
+                {approveModal.under_18 && (
+                  <span id="approve-youth-help" className="checkbox-help" style={{ fontSize:'0.82rem', color:'var(--text-secondary)' }}>
+                    Pre-ticked because the applicant ticked Under 18. Untick it if that is wrong.
+                  </span>
+                )}
               </div>
               <div className="modal-footer">
                 <button className="btn btn-ghost" onClick={() => setApproveModal(null)}>Cancel</button>
