@@ -169,6 +169,41 @@ textarea { resize: vertical; min-height: 80px; }
 
 .form-error { font-size: 0.82rem; color: #DC2626; margin-top: 0.25rem; }
 
+/* Label-wraps-checkbox row (EP-0069; UX Recommendation New-User Workflow D-4). The global
+   input rule above gives every input width:100% and padding; a checkbox must not inherit
+   them. The whole row is the click target, at least 44px high for the applicant on mobile. */
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text-primary);
+}
+.checkbox-row input[type="checkbox"] { width: auto; padding: 0; margin: 0; flex: none; }
+.checkbox-help { padding-left: 1.5rem; }
+
+/* Visually hidden, still read by screen readers (EP-0069; UX §8). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Approve modal body scrolls inside the viewport (EP-0069; UX §6.4). */
+.modal-scroll { max-height: calc(100vh - 2rem); overflow-y: auto; }
+@media (max-width: 640px) { .modal-scroll { padding: 1.25rem; } }
+
 /* ─── Status Badges ──────────────────────────────────────────── */
 .badge {
   display: inline-flex;
